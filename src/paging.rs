@@ -12,6 +12,7 @@
 use core::{marker::PhantomData, slice};
 
 use crate::{
+    PageEntryIteratorItem,
     MappedRegion, MemoryAttributes, PagingType, PtError, RangeMappingState,
     arch::{PageTableEntry, PageTableHal},
     page_allocator::PageAllocator,
@@ -927,6 +928,28 @@ impl<P: PageAllocator, Arch: PageTableHal> PageTableInternal<P, Arch> {
     ) -> PageTableIterator<'a, Arch> {
         PageTableIterator::new(arch, self.base, self.paging_type, self.get_state(arch), start_address)
     }
+
+    /// Returns an iterator over every present leaf mapping in the page table.
+    ///
+    /// The iterator performs a depth-first walk of the page table hierarchy,
+    /// yielding one [`MappedRegion`] for each present leaf entry. Region
+    /// attributes include any restrictions inherited from parent table entries.
+    ///
+    /// `start_address` controls where the walk begins. `None` walks the entire
+    /// table from virtual address 0. `Some(addr)` skips ahead so the first
+    /// reported region is the mapping that contains `addr` (or the next mapping
+    /// after it), avoiding a walk of earlier portions of the table when the
+    /// caller only cares about mappings at or above a known address.
+    ///
+    /// The crate's reserved self-map and zero-VA root entries are skipped so the
+    /// iterator only reports genuine mappings.
+    pub fn iter_raw_entries<'a>(
+        &'a self,
+        arch: &'a Arch,
+        start_address: Option<u64>,
+    ) -> PageEntryIterator<'a, Arch> {
+        PageEntryIterator::new(arch, self.base, self.paging_type, self.get_state(arch), start_address)
+    }
 }
 
 /// A single frame in the [`PageTableIterator`] traversal stack, tracking the
@@ -949,6 +972,130 @@ struct WalkFrame {
 /// entry maps `base_va`, so iteration begins at or after `start_va`.
 fn seek_start_index(start_va: u64, base_va: u64, level: PageLevel) -> usize {
     if start_va <= base_va { 0 } else { VirtualAddress::new(start_va).get_index(level) as usize }
+}
+
+/// A depth-first iterator over the present leaf mappings of a page table.
+pub(crate) struct PageEntryIterator<'a, Arch: PageTableHal> {
+    arch: &'a Arch,
+    paging_type: PagingType,
+    state: PageTableState,
+    start_va: u64,
+    frames: [WalkFrame; MAX_PAGE_TABLE_DEPTH],
+    depth: usize,
+}
+
+impl<'a, Arch: PageTableHal> PageEntryIterator<'a, Arch> {
+    fn new(
+        arch: &'a Arch,
+        base: PhysicalAddress,
+        paging_type: PagingType,
+        state: PageTableState,
+        start_address: Option<u64>,
+    ) -> Self {
+        let root_level = PageLevel::root_level(paging_type);
+
+        // Set the start address if not None, otherwise starts at VA 0.
+        let start_va = start_address.map_or(0, |addr| addr & ((1u64 << paging_type.linear_address_bits()) - 1));
+
+        let root_frame = WalkFrame {
+            level: root_level,
+            base_va: 0,
+            index: seek_start_index(start_va, 0, root_level),
+            inherited: MemoryAttributes::empty(),
+            base,
+        };
+
+        Self {
+            arch,
+            paging_type,
+            state,
+            start_va,
+            frames: [root_frame; MAX_PAGE_TABLE_DEPTH],
+            depth: 1,
+        }
+    }
+}
+
+impl<Arch: PageTableHal> Iterator for PageEntryIterator<'_, Arch> {
+    type Item = PageEntryIteratorItem; // (entry pointer address, entry size, is leaf)
+
+    // Iterate through the page table tree with the pre-order traversal, including all entries (PTE, PDE, etc.)
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.depth > 0 {
+            let frame_idx = self.depth - 1;
+            let frame = self.frames[frame_idx];
+
+            // Exhausted this table: pop back to the parent.
+            if frame.index >= Arch::MAX_ENTRIES {
+                self.depth -= 1;
+                continue;
+            }
+
+            let level = frame.level;
+            let index = frame.index;
+            self.frames[frame_idx].index += 1;
+
+            // Re-derive the table for this frame.
+            let state_with_address = match self.state {
+                PageTableState::ActiveSelfMapped => {
+                    PageTableStateWithAddress::SelfMapped(VirtualAddress::new(frame.base_va))
+                }
+                _ => PageTableStateWithAddress::NotSelfMapped(frame.base),
+            };
+
+            // SAFETY: We are using the page table as provided to the HW and are parsing it in the same manner as defined
+            // by the architecture. This is inherently unsafe because we are trusting that the page table is valid. The
+            // rest of the code in this module is designed to ensure that the page table is valid and consistent.
+            let slice = unsafe { get_table::<Arch::PTE, Arch>(self.arch, level, self.paging_type, state_with_address) };
+            let entry = &slice[index]; // This is something we should return
+
+            if entry.get_present_bit() == false {
+                // This is not a present page, we will just bail here as we cannot traverse further.
+                continue;
+                // return Some(PageEntryIteratorItem {
+                //     entry_ptr_address: entry.to_u64(),
+                //     entry_size: level.entry_va_size(),
+                //     is_leaf: true,
+                // });
+            }
+
+            let entry_va = frame.base_va + (index as u64) * level.entry_va_size();
+
+            if entry.points_to_pa(level) {
+                // This is the leaf
+                return Some(PageEntryIteratorItem {
+                    entry_ptr_address: entry.to_u64(),
+                    entry_size: level.entry_va_size(),
+                    is_leaf: true,
+                });
+            }
+
+            // Intermediate entry: descend into the child table.
+            let Some(next_level) = level.next_level() else {
+                // A non-leaf entry at the lowest level is malformed; skip it.
+                continue;
+            };
+
+            let child = WalkFrame {
+                level: next_level,
+                base_va: entry_va,
+                index: seek_start_index(self.start_va, entry_va, next_level),
+                inherited: frame.inherited | entry.get_inheritable_attributes(),
+                base: entry.get_next_address(),
+            };
+            self.frames[self.depth] = child;
+            self.depth += 1;
+
+            // Prepared for descent into the child table, now we return ourselves.
+            return Some(PageEntryIteratorItem {
+                entry_ptr_address: entry.get_next_address().into(),
+                entry_size: level.entry_va_size(),
+                is_leaf: false,
+            });
+        }
+
+        None
+    }
 }
 
 /// A depth-first iterator over the present leaf mappings of a page table.

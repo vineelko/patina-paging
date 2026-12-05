@@ -263,6 +263,10 @@ impl crate::arch::PageTableEntry for PageTableEntryX64 {
         Ok(())
     }
 
+    fn to_u64(&self) -> u64 {
+        self.0
+    }
+
     fn dump_entry_header() {
         log::info!(
             "Flags: G=Global L=Large/Huge page D=Dirty A=Accessed N=Cache disabled T=Write through U=User/K=Kernel W=Writable/R=Read only E=Executable V=Valid"

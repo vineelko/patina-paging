@@ -209,6 +209,12 @@ pub struct MappedRegion {
     pub attributes: MemoryAttributes,
 }
 
+pub struct PageEntryIteratorItem {
+    pub entry_ptr_address: u64,
+    pub entry_size: u64,
+    pub is_leaf: bool,
+}
+
 /// PageTable trait is implemented by all concrete page table implementations
 /// and provides the interface for managing page tables.
 #[cfg_attr(feature = "mockall", mockall::automock)]

@@ -11,6 +11,7 @@ use reg::ExceptionLevel;
 use structs::*;
 
 use crate::{
+    PageEntryIteratorItem,
     MappedRegion, MemoryAttributes, PageTable, PagingType, PtError,
     arch::PageTableHal,
     page_allocator::PageAllocator,
@@ -127,6 +128,10 @@ impl<P: PageAllocator> AArch64PageTable<P> {
     /// iterator only reports genuine mappings.
     pub fn iter_mapped_regions(&self, start_address: Option<u64>) -> impl Iterator<Item = MappedRegion> + '_ {
         self.internal.iter_mapped_regions(&self.arch, start_address)
+    }
+
+    pub fn iter_raw_entries(&self, start_address: Option<u64>) -> impl Iterator<Item = PageEntryIteratorItem> + '_ {
+        self.internal.iter_raw_entries(&self.arch, start_address)
     }
 
     /// Opens a page table manager for the currently active page tables.

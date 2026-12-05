@@ -18,6 +18,7 @@ mod tests;
 use structs::{CR3_PAGE_BASE_ADDRESS_MASK, MAX_VA_4_LEVEL, MAX_VA_5_LEVEL, ZERO_VA_4_LEVEL, ZERO_VA_5_LEVEL};
 
 use crate::{
+    PageEntryIteratorItem,
     MappedRegion, MemoryAttributes, PageTable, PagingType, PtError,
     arch::PageTableHal,
     page_allocator::PageAllocator,
@@ -83,6 +84,10 @@ impl<P: PageAllocator> X64PageTable<P> {
     /// iterator only reports genuine mappings.
     pub fn iter_mapped_regions(&self, start_address: Option<u64>) -> impl Iterator<Item = MappedRegion> + '_ {
         self.internal.iter_mapped_regions(&self.arch, start_address)
+    }
+
+    pub fn iter_raw_entries(&self, start_address: Option<u64>) -> impl Iterator<Item = PageEntryIteratorItem> + '_ {
+        self.internal.iter_raw_entries(&self.arch, start_address)
     }
 
     /// Opens a page table manager for the currently active page tables.
