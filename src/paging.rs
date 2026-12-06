@@ -9,7 +9,7 @@
 //!
 #![allow(clippy::too_many_arguments)]
 
-use core::{marker::PhantomData, slice};
+use core::{marker::PhantomData, ops::Index, slice};
 
 use crate::{
     PageEntryIteratorItem,
@@ -1067,7 +1067,7 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
             // Skip self-map and zero-VA, when these root entries are this crate's reserved entries.
             if self.skip_reserved_root_entries
                 && level == self.root_level
-                && (index as u64 == SELF_MAP_INDEX || index as u64 == ZERO_VA_INDEX)
+                && (index as u64 == SELF_MAP_INDEX)
             {
                 continue;
             }
@@ -1115,6 +1115,13 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
             };
             self.frames[self.depth] = child;
             self.depth += 1;
+
+            // Need to also return this entry. Iterator will decide whether to yield it or continue descending.
+            return Some(PageEntryIteratorItem {
+                entry_ptr_address: entry.to_u64(),
+                entry_size: level.entry_va_size(),
+                is_leaf: false,
+            });
         }
 
         None
@@ -1132,18 +1139,21 @@ impl<Arch: PageTableHal> Iterator for PageTableIterator<'_, Arch> {
     type Item = MappedRegion;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if let Some(item) = self.next_entry() {
-            let attributes = item.entry_ptr_address | self.frames[self.depth - 1].inherited;
-            let pa: u64 = item.entry_ptr_address.into();
-            return Some(MappedRegion {
-                va: self.canonicalize(item.entry_ptr_address),
-                pa,
-                size: item.entry_size,
-                attributes,
-            });
-        } else {
-            None
+        while let Some(item) = self.next_entry() {
+            if item.is_leaf && self.frames[self.depth - 1].index != ZERO_VA_INDEX {
+                let attributes = item.entry_ptr_address | self.frames[self.depth - 1].inherited;
+                let pa: u64 = item.entry_ptr_address.into();
+                return Some(MappedRegion {
+                    va: self.canonicalize(item.entry_ptr_address),
+                    pa,
+                    size: item.entry_size,
+                    attributes,
+                });
+            } else {
+                continue;
+            }
         }
+        None
     }
 }
 
