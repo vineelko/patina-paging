@@ -9,7 +9,7 @@
 //!
 #![allow(clippy::too_many_arguments)]
 
-use core::{marker::PhantomData, ops::Index, slice};
+use core::{marker::PhantomData, slice};
 
 use crate::{
     PageEntryIteratorItem,
@@ -1097,7 +1097,12 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
                 return Some(PageEntryIteratorItem {
                     entry_ptr_address: entry.to_u64(),
                     entry_size: level.entry_va_size(),
-                    is_leaf: true,
+                    region: Some(MappedRegion {
+                        va: self.canonicalize(entry_va),
+                        pa: entry.get_next_address().into(),
+                        size: level.entry_va_size(),
+                        attributes: entry.get_attributes() | frame.inherited,
+                    }),
                 });
             }
 
@@ -1120,7 +1125,7 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
             return Some(PageEntryIteratorItem {
                 entry_ptr_address: entry.to_u64(),
                 entry_size: level.entry_va_size(),
-                is_leaf: false,
+                region: None,
             });
         }
 
@@ -1140,18 +1145,12 @@ impl<Arch: PageTableHal> Iterator for PageTableIterator<'_, Arch> {
 
     fn next(&mut self) -> Option<Self::Item> {
         while let Some(item) = self.next_entry() {
-            if item.is_leaf && self.frames[self.depth - 1].index != ZERO_VA_INDEX {
-                let attributes = item.entry_ptr_address | self.frames[self.depth - 1].inherited;
-                let pa: u64 = item.entry_ptr_address.into();
-                return Some(MappedRegion {
-                    va: self.canonicalize(item.entry_ptr_address),
-                    pa,
-                    size: item.entry_size,
-                    attributes,
-                });
-            } else {
-                continue;
+            if let Some(region) = item.region {
+                if self.frames[self.depth - 1].index != ZERO_VA_INDEX as usize {
+                    return Some(region);
+                }
             }
+            continue;
         }
         None
     }

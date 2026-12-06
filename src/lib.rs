@@ -212,7 +212,7 @@ pub struct MappedRegion {
 pub struct PageEntryIteratorItem {
     pub entry_ptr_address: u64,
     pub entry_size: u64,
-    pub is_leaf: bool,
+    pub region: Option<MappedRegion>,
 }
 
 /// PageTable trait is implemented by all concrete page table implementations
