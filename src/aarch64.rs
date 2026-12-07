@@ -11,8 +11,7 @@ use reg::ExceptionLevel;
 use structs::*;
 
 use crate::{
-    PageEntryIteratorItem,
-    MappedRegion, MemoryAttributes, PageTable, PagingType, PtError,
+    MappedRegion, MemoryAttributes, PageEntryIteratorItem, PageTable, PagingType, PtError,
     arch::PageTableHal,
     page_allocator::PageAllocator,
     paging::PageTableInternal,

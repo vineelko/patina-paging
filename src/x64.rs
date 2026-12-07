@@ -18,8 +18,7 @@ mod tests;
 use structs::{CR3_PAGE_BASE_ADDRESS_MASK, MAX_VA_4_LEVEL, MAX_VA_5_LEVEL, ZERO_VA_4_LEVEL, ZERO_VA_5_LEVEL};
 
 use crate::{
-    PageEntryIteratorItem,
-    MappedRegion, MemoryAttributes, PageTable, PagingType, PtError,
+    MappedRegion, MemoryAttributes, PageEntryIteratorItem, PageTable, PagingType, PtError,
     arch::PageTableHal,
     page_allocator::PageAllocator,
     paging::PageTableInternal,

@@ -12,8 +12,7 @@
 use core::{marker::PhantomData, slice};
 
 use crate::{
-    PageEntryIteratorItem,
-    MappedRegion, MemoryAttributes, PagingType, PtError, RangeMappingState,
+    MappedRegion, MemoryAttributes, PageEntryIteratorItem, PagingType, PtError, RangeMappingState,
     arch::{PageTableEntry, PageTableHal},
     page_allocator::PageAllocator,
     structs::{PAGE_SIZE, PageLevel, PhysicalAddress, SELF_MAP_INDEX, VirtualAddress, ZERO_VA_INDEX},
@@ -943,11 +942,7 @@ impl<P: PageAllocator, Arch: PageTableHal> PageTableInternal<P, Arch> {
     ///
     /// The crate's reserved self-map and zero-VA root entries are skipped so the
     /// iterator only reports genuine mappings.
-    pub fn iter_raw_entries<'a>(
-        &'a self,
-        arch: &'a Arch,
-        start_address: Option<u64>,
-    ) -> PageEntryIterator<'a, Arch> {
+    pub fn iter_raw_entries<'a>(&'a self, arch: &'a Arch, start_address: Option<u64>) -> PageEntryIterator<'a, Arch> {
         let iter = PageTableIterator::new(arch, self.base, self.paging_type, self.get_state(arch), start_address);
         PageEntryIterator { iter }
     }
@@ -1065,10 +1060,7 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
             self.frames[frame_idx].index += 1;
 
             // Skip self-map and zero-VA, when these root entries are this crate's reserved entries.
-            if self.skip_reserved_root_entries
-                && level == self.root_level
-                && (index as u64 == SELF_MAP_INDEX)
-            {
+            if self.skip_reserved_root_entries && level == self.root_level && (index as u64 == SELF_MAP_INDEX) {
                 continue;
             }
 
