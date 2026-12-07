@@ -1825,19 +1825,26 @@ fn test_iter_mapped_regions_skips_reserved_entries() {
 }
 
 #[test]
-fn test_iter_raw_entries_reports_child_table_addresses_in_preorder() {
+fn test_iter_raw_entries_reports_table_descriptors_in_preorder() {
+    use crate::paging::{PageTableStateWithAddress, get_entry};
+
     all_configs!(|arch, paging_type| {
         let root = PageLevel::root_level(paging_type);
+        let zero_va = arch.get_zero_va(paging_type).unwrap();
         let allocator = TestPageAllocator::new(1 + root.height() as u64, paging_type);
         let pt = PageTableType::new(allocator.clone(), paging_type).unwrap();
         let mut raw = pt.iter_raw_entries(None);
 
         // The only children of a fresh root are the zero-VA chain, allocated parent first, and the self-reference.
         let mut level = root;
-        for page in 1..=root.height() {
+        for page in 1..=root.height() as u64 {
             let item = raw.next().expect("missing zero-VA table entry");
             assert!(item.region.is_none());
-            assert_eq!(item.raw_entry_value, allocator.get_page(page as u64).unwrap() as u64);
+            let parent = allocator.get_page(page - 1).unwrap() as u64;
+            let table = PageTableStateWithAddress::NotSelfMapped(parent.into());
+            let entry = get_entry(&arch, level, paging_type, table, zero_va.get_index(level)).unwrap();
+            assert_eq!(item.raw_entry_value, entry.to_u64(), "must preserve the full descriptor, including flags");
+            assert_eq!(u64::from(entry.get_next_address()), allocator.get_page(page).unwrap() as u64);
             assert_eq!(item.entry_size, level.entry_va_size());
             level = level.next_level().unwrap();
         }

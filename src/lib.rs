@@ -210,8 +210,11 @@ pub struct MappedRegion {
 }
 
 pub struct PageEntryIteratorItem {
+    /// The raw value of the page table entry.
     pub raw_entry_value: u64,
+    /// The size of the corresponding page table entry coverage.
     pub entry_size: u64,
+    /// The mapped region corresponding to this page table entry, none if this is a PDE.
     pub region: Option<MappedRegion>,
 }
 

@@ -930,15 +930,10 @@ impl<P: PageAllocator, Arch: PageTableHal> PageTableInternal<P, Arch> {
 
     /// Returns an iterator over every present leaf mapping in the page table.
     ///
-    /// The iterator performs a depth-first walk of the page table hierarchy,
-    /// yielding one [`MappedRegion`] for each present leaf entry. Region
-    /// attributes include any restrictions inherited from parent table entries.
-    ///
     /// `start_address` controls where the walk begins. `None` walks the entire
     /// table from virtual address 0. `Some(addr)` skips ahead so the first
     /// reported region is the mapping that contains `addr` (or the next mapping
-    /// after it), avoiding a walk of earlier portions of the table when the
-    /// caller only cares about mappings at or above a known address.
+    /// after it).
     ///
     /// The crate's reserved self-map and zero-VA root entries are skipped so the
     /// iterator only reports genuine mappings.
