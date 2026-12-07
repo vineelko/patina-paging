@@ -965,20 +965,6 @@ fn seek_start_index(start_va: u64, base_va: u64, level: PageLevel) -> usize {
     if start_va <= base_va { 0 } else { VirtualAddress::new(start_va).get_index(level) as usize }
 }
 
-/// A wrapper around the PageTableIterator.
-pub(crate) struct PageEntryIterator<'a, Arch: PageTableHal> {
-    iter: PageTableIterator<'a, Arch>,
-}
-
-impl<Arch: PageTableHal> Iterator for PageEntryIterator<'_, Arch> {
-    type Item = PageEntryIteratorItem; // (entry pointer address, entry size, is leaf)
-
-    // Iterate through the page table tree with the pre-order traversal, including all entries (PTE, PDE, etc.)
-    fn next(&mut self) -> Option<Self::Item> {
-        self.iter.next_entry()
-    }
-}
-
 /// A depth-first iterator over the present leaf mappings of a page table.
 pub(crate) struct PageTableIterator<'a, Arch: PageTableHal> {
     arch: &'a Arch,
@@ -1141,6 +1127,20 @@ impl<Arch: PageTableHal> Iterator for PageTableIterator<'_, Arch> {
             return Some(region);
         }
         None
+    }
+}
+
+/// A wrapper around the PageTableIterator for the page entry iterator.
+pub(crate) struct PageEntryIterator<'a, Arch: PageTableHal> {
+    iter: PageTableIterator<'a, Arch>,
+}
+
+impl<Arch: PageTableHal> Iterator for PageEntryIterator<'_, Arch> {
+    type Item = PageEntryIteratorItem; // (entry pointer address, entry size, is leaf)
+
+    // Iterate through the page table tree with the pre-order traversal, including all entries (PTE, PDE, etc.)
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter.next_entry()
     }
 }
 
