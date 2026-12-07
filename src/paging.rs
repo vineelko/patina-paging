@@ -1115,7 +1115,7 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
 
             // Need to also return this entry. Iterator will decide whether to yield it or continue descending.
             return Some(PageEntryIteratorItem {
-                raw_entry_value: entry.get_next_address().into(),
+                raw_entry_value: entry.to_u64(),
                 entry_size: level.entry_va_size(),
                 region: None,
             });
