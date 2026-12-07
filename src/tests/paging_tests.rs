@@ -1825,6 +1825,64 @@ fn test_iter_mapped_regions_skips_reserved_entries() {
 }
 
 #[test]
+fn test_iter_raw_entries_reports_child_table_addresses_in_preorder() {
+    all_configs!(|arch, paging_type| {
+        let root = PageLevel::root_level(paging_type);
+        let allocator = TestPageAllocator::new(1 + root.height() as u64, paging_type);
+        let pt = PageTableType::new(allocator.clone(), paging_type).unwrap();
+        let mut raw = pt.iter_raw_entries(None);
+
+        // The only children of a fresh root are the zero-VA chain, allocated parent first, and the self-reference.
+        let mut level = root;
+        for page in 1..=root.height() {
+            let item = raw.next().expect("missing zero-VA table entry");
+            assert!(item.region.is_none());
+            assert_eq!(item.raw_entry_value, allocator.get_page(page as u64).unwrap() as u64);
+            assert_eq!(item.entry_size, level.entry_va_size());
+            level = level.next_level().unwrap();
+        }
+        assert!(raw.next().is_none(), "must not yield the absent scratch leaf or revisit the root");
+    });
+}
+
+#[test]
+fn test_iter_mapped_regions_keeps_leaf_509_and_hides_present_zero_va() {
+    use crate::paging::{PageTableStateWithAddress, get_entry};
+
+    all_configs!(|arch, paging_type| {
+        let root = PageLevel::root_level(paging_type);
+        let va = 509 * PAGE_SIZE;
+        let pa = SIZE_2MB;
+        let attrs = Arch::DEFAULT_ATTRIBUTES | MemoryAttributes::ReadOnly;
+        let pages = num_page_tables_required_for_mapping::<Arch>(&arch, va, pa, PAGE_SIZE, paging_type).unwrap();
+        let allocator = TestPageAllocator::new(pages, paging_type);
+        let mut pt = PageTableType::new(allocator.clone(), paging_type).unwrap();
+        pt.map_aliased_memory_region(va, pa, PAGE_SIZE, attrs).unwrap();
+
+        // Populate the preallocated scratch PTE as an alias without installing a hardware page table.
+        let zero_va = arch.get_zero_va(paging_type).unwrap();
+        let scratch_pt = allocator.get_page(root.height() as u64).unwrap() as u64;
+        let scratch_pa = allocator.get_page(0).unwrap() as u64;
+        let table = PageTableStateWithAddress::NotSelfMapped(scratch_pt.into());
+        let scratch = get_entry(&arch, PageLevel::Level1, paging_type, table, 0).unwrap();
+        scratch.update_fields(Arch::DEFAULT_ATTRIBUTES, scratch_pa.into(), true, PageLevel::Level1, zero_va).unwrap();
+        let expected_bits = scratch.to_u64();
+
+        let mut mapped = pt.iter_mapped_regions(None);
+        let region = mapped.next().expect("ordinary leaf at slot 509 must survive");
+        assert_eq!((region.va, region.pa, region.size, region.attributes), (va, pa, PAGE_SIZE, attrs));
+        assert!(mapped.next().is_none(), "the scratch alias must not be a mapped region");
+
+        let mut raw_leaves = pt.iter_raw_entries(Some(zero_va.into())).filter(|item| item.region.is_some());
+        let item = raw_leaves.next().expect("the raw walk must include the present scratch leaf");
+        assert_eq!(item.raw_entry_value, expected_bits);
+        assert_eq!(item.entry_size, PAGE_SIZE);
+        assert_eq!(item.region.unwrap().pa, scratch_pa);
+        assert!(raw_leaves.next().is_none());
+    });
+}
+
+#[test]
 fn test_iter_mapped_regions_multiple_disjoint() {
     let region_a = (0x40000000u64, SIZE_2MB); // 1GB base, read-only
     let region_b = (0x80000000u64, SIZE_2MB); // 2GB base, execute-protected
@@ -1941,12 +1999,10 @@ fn test_iter_mapped_regions_reports_reserved_indices_for_foreign_table() {
     // SAFETY: `base` points to the valid page table constructed above.
     let foreign = unsafe { X64PageTable::from_existing(base, page_allocator.clone(), paging_type).unwrap() };
 
-    let foreign_count = foreign.iter_mapped_regions(None).count();
-    assert!(
-        foreign_count > self_mapped_count,
-        "foreign table must report the reserved-index entries instead of skipping them \
-         (self-mapped: {self_mapped_count}, foreign: {foreign_count})"
-    );
+    let root_level = PageLevel::root_level(paging_type);
+    let root_indices: Vec<_> =
+        foreign.iter_mapped_regions(None).map(|region| VirtualAddress::new(region.va).get_index(root_level)).collect();
+    assert_eq!(root_indices, [0, ZERO_VA_INDEX, SELF_MAP_INDEX], "neither foreign root slot is reserved");
 }
 
 #[test]

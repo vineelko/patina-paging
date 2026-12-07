@@ -1350,6 +1350,9 @@ mod tests {
         fn entry_ptr_address(&self) -> u64 {
             self as *const Self as u64
         }
+        fn to_u64(&self) -> u64 {
+            self.0
+        }
         fn dump_entry_header() {
             // Dummy implementation for test
             println!("DummyPTE Header");
