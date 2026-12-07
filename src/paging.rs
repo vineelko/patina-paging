@@ -1095,7 +1095,7 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
             if entry.points_to_pa(level) {
                 // This is the leaf
                 return Some(PageEntryIteratorItem {
-                    entry_ptr_address: entry.to_u64(),
+                    raw_entry_value: entry.to_u64(),
                     entry_size: level.entry_va_size(),
                     region: Some(MappedRegion {
                         va: self.canonicalize(entry_va),
@@ -1123,7 +1123,7 @@ impl<'a, Arch: PageTableHal> PageTableIterator<'a, Arch> {
 
             // Need to also return this entry. Iterator will decide whether to yield it or continue descending.
             return Some(PageEntryIteratorItem {
-                entry_ptr_address: entry.to_u64(),
+                raw_entry_value: entry.get_next_address().into(),
                 entry_size: level.entry_va_size(),
                 region: None,
             });
@@ -1145,12 +1145,13 @@ impl<Arch: PageTableHal> Iterator for PageTableIterator<'_, Arch> {
 
     fn next(&mut self) -> Option<Self::Item> {
         while let Some(item) = self.next_entry() {
-            if let Some(region) = item.region {
-                if self.frames[self.depth - 1].index != ZERO_VA_INDEX as usize {
-                    return Some(region);
-                }
+            let Some(region) = item.region else { continue };
+            let root_index = VirtualAddress::new(region.va).get_index(self.root_level);
+
+            if self.skip_reserved_root_entries && root_index == ZERO_VA_INDEX {
+                continue;
             }
-            continue;
+            return Some(region);
         }
         None
     }

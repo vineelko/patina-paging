@@ -210,7 +210,7 @@ pub struct MappedRegion {
 }
 
 pub struct PageEntryIteratorItem {
-    pub entry_ptr_address: u64,
+    pub raw_entry_value: u64,
     pub entry_size: u64,
     pub region: Option<MappedRegion>,
 }
